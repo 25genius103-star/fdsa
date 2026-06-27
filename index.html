@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pixel Maze Rogue</title>
+    <style>
+        body {
+            background-color: #1a1a1a;
+            color: #fff;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+        h1 {
+            margin-bottom: 10px;
+            text-shadow: 2px 2px #000;
+            font-size: 24px;
+        }
+        #game-container {
+            position: relative;
+            border: 4px solid #333;
+            box-shadow: 0 0 20px rgba(0,0,0,0.8);
+        }
+        canvas {
+            display: block;
+            image-rendering: pixelated;
+        }
+        .ui-text {
+            margin-top: 15px;
+            font-size: 14px;
+            text-align: center;
+            color: #aaa;
+        }
+        #victory-screen {
+            display: none;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            color: #4af626;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: 28px;
+            font-weight: bold;
+            text-align: center;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Pixel Maze</h1>
+    <div id="game-container">
+        <canvas id="mazeCanvas"></canvas>
+        <div id="victory-screen" onclick="resetGame()">
+            <div>MAZE CLEARED!</div>
+            <div style="font-size: 14px; color: #fff; margin-top: 10px;">Click or press Space to play again</div>
+        </div>
+    </div>
+    <div class="ui-text">Use <b>Arrow Keys</b> or <b>WASD</b> to move.<br>Reach the red pixel!</div>
+
+    <script>
+        const canvas = document.getElementById('mazeCanvas');
+        const ctx = canvas.getContext('2d');
+        const victoryScreen = document.getElementById('victory-screen');
+
+        // Game Configuration
+        const TILE_SIZE = 16; // Pixel size of each tile
+        const COLS = 25;      // Must be odd for the maze generator
+        const ROWS = 25;      // Must be odd for the maze generator
+
+        canvas.width = COLS * TILE_SIZE;
+        canvas.height = ROWS * TILE_SIZE;
+
+        // Grid types
+        const WALL = 1;
+        const PATH = 0;
+
+        let grid = [];
+        let player = { x: 1, y: 1 };
+        let goal = { x: COLS - 2, y: ROWS - 2 };
+        let isGameOver = false;
+
+        // 1. Initialize and Generate Maze using DFS (Depth-First Search)
+        function generateMaze() {
+            grid = Array(ROWS).fill().map(() => Array(COLS).fill(WALL));
+
+            let stack = [];
+            let startCell = { x: 1, y: 1 };
+            grid[startCell.y][startCell.x] = PATH;
+            stack.push(startCell);
+
+            while (stack.length > 0) {
+                let current = stack[stack.length - 1];
+                let neighbors = [];
+
+                // Check neighbors 2 steps away
+                let dirs = [
+                    { x: 0, y: -2 }, // Up
+                    { x: 2, y: 0 },  // Right
+                    { x: 0, y: 2 },  // Down
+                    { x: -2, y: 0 }  // Left
+                ];
+
+                for (let dir of dirs) {
+                    let nx = current.x + dir.x;
+                    let ny = current.y + dir.y;
+
+                    if (nx > 0 && nx < COLS - 1 && ny > 0 && ny < ROWS - 1) {
+                        if (grid[ny][nx] === WALL) {
+                            neighbors.push({ x: nx, y: ny, dir: dir });
+                        }
+                    }
+                }
+
+                if (neighbors.length > 0) {
+                    // Pick a random unvisited neighbor
+                    let next = neighbors[Math.floor(Math.random() * neighbors.length)];
+                    
+                    // Carve passage through the wall between them
+                    grid[current.y + next.dir.y / 2][current.x + next.dir.x / 2] = PATH;
+                    grid[next.y][next.x] = PATH;
+                    
+                    stack.push({ x: next.x, y: next.y });
+                } else {
+                    stack.pop();
+                }
+            }
+        }
+
+        // 2. Algorithm Guard: Verification via BFS to guarantee solvability
+        function isSolvable() {
+            let queue = [{ x: 1, y: 1 }];
+            let visited = Array(ROWS).fill().map(() => Array(COLS).fill(false));
+            visited[1][1] = true;
+
+            while (queue.length > 0) {
+                let curr = queue.shift();
+                if (curr.x === goal.x && curr.y === goal.y) return true;
+
+                let dirs = [{x:0,y:-1}, {x:1,y:0}, {x:0,y:1}, {x:-1,y:0}];
+                for (let d of dirs) {
+                    let nx = curr.x + d.x;
+                    let ny = curr.y + d.y;
+                    if (nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS) {
+                        if (grid[ny][nx] === PATH && !visited[ny][nx]) {
+                            visited[ny][nx] = true;
+                            queue.push({ x: nx, y: ny });
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        // 3. Draw Game Loop
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw Maze
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    if (grid[r][c] === WALL) {
+                        ctx.fillStyle = '#2c3e50'; // Wall color
+                    } else {
+                        ctx.fillStyle = '#111';    // Floor color
+                    }
+                    ctx.fillRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+                }
+            }
+
+            // Draw Goal (Red Pixel)
+            ctx.fillStyle = '#e74c3c';
+            ctx.fillRect(goal.x * TILE_SIZE + 2, goal.y * TILE_SIZE + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+
+            // Draw Player (Retro Teal Pixel)
+            ctx.fillStyle = '#00f0ff';
+            ctx.fillRect(player.x * TILE_SIZE + 2, player.y * TILE_SIZE + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+        }
+
+        // 4. Input Handling
+        window.addEventListener('keydown', (e) => {
+            if (isGameOver) {
+                if (e.key === ' ') resetGame();
+                return;
+            }
+
+            let nextX = player.x;
+            let nextY = player.y;
+
+            if (e.key === 'ArrowUp' || e.key.toLowerCase() === 'w') nextY--;
+            if (e.key === 'ArrowDown' || e.key.toLowerCase() === 's') nextY++;
+            if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') nextX--;
+            if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') nextX++;
+
+            // Collision check
+            if (grid[nextY] && grid[nextY][nextX] === PATH) {
+                player.x = nextX;
+                player.y = nextY;
+                draw();
+                checkWin();
+            }
+        });
+
+        function checkWin() {
+            if (player.x === goal.x && player.y === goal.y) {
+                isGameOver = true;
+                victoryScreen.style.display = 'flex';
+            }
+        }
+
+        function resetGame() {
+            isGameOver = false;
+            victoryScreen.style.display = 'none';
+            player = { x: 1, y: 1 };
+            
+            // Loop generation just in case an edge-case broken map occurs
+            do {
+                generateMaze();
+            } while (!isSolvable());
+
+            draw();
+        }
+
+        // Kickstart the game
+        resetGame();
+    </script>
+</body>
+</html>
